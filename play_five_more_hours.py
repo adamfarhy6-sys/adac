@@ -24,7 +24,7 @@ TOOLS_DIR = os.path.join(SCRIPT_DIR, ".tools")
 AUDIO_DIR = os.path.join(SCRIPT_DIR, ".audio_cache")
 AUDIO_FILE = os.path.join(AUDIO_DIR, "five_more_hours_clip.mp3")
 
-SONG_SEARCH = "Deorro Five More Hours official audio"
+SONG_URL = "https://www.youtube.com/watch?v=yV8tm-ZPdpE"
 CLIP_START = 52        # start of the iconic drop
 CLIP_DURATION = 30     # seconds to play
 INTERVAL = 5 * 60      # 5 minutes
@@ -93,7 +93,7 @@ def download_clip(ffmpeg_path):
         full_audio = os.path.join(tmpdir, "full.%(ext)s")
         dl_cmd = [
             sys.executable, "-m", "yt_dlp",
-            f"ytsearch1:{SONG_SEARCH}",
+            SONG_URL,
             "-x",
             "--audio-format", "mp3",
             "-o", full_audio,
