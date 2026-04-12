@@ -2,6 +2,7 @@
 """
 Plays a clip of "Five More Hours" by Deorro (Justin Durelo) every 5 minutes.
 Fully self-contained: auto-installs all dependencies on first run.
+No pygame needed — uses ffplay for audio playback.
 
 Usage:
     python play_five_more_hours.py
@@ -15,7 +16,6 @@ import subprocess
 import time
 import tempfile
 import zipfile
-import io
 import shutil
 import urllib.request
 
@@ -34,59 +34,63 @@ def pip_install(package):
     """Install a Python package if not already installed."""
     print(f"  Installing {package} ...")
     subprocess.check_call(
-        [sys.executable, "-m", "pip", "install", "--quiet", package],
-        stdout=subprocess.DEVNULL,
+        [sys.executable, "-m", "pip", "install", package],
     )
 
 
 def ensure_python_deps():
-    """Make sure yt-dlp and pygame are installed."""
-    for pkg, import_name in [("yt-dlp", "yt_dlp"), ("pygame", "pygame")]:
-        try:
-            __import__(import_name)
-        except ImportError:
-            pip_install(pkg)
+    """Make sure yt-dlp is installed."""
+    try:
+        __import__("yt_dlp")
+    except ImportError:
+        pip_install("yt-dlp")
 
 
-def get_ffmpeg_path():
-    """Return path to ffmpeg, downloading a portable copy if needed."""
+def get_ffmpeg_dir():
+    """Return directory containing ffmpeg, downloading a portable copy if needed."""
     # Check if ffmpeg is already on PATH
-    if shutil.which("ffmpeg"):
-        return shutil.which("ffmpeg")
+    if shutil.which("ffmpeg") and shutil.which("ffplay"):
+        return os.path.dirname(shutil.which("ffmpeg"))
 
     # Check our local tools folder
     local_ffmpeg = os.path.join(TOOLS_DIR, "ffmpeg.exe")
-    if os.path.exists(local_ffmpeg):
-        return local_ffmpeg
+    local_ffplay = os.path.join(TOOLS_DIR, "ffplay.exe")
+    if os.path.exists(local_ffmpeg) and os.path.exists(local_ffplay):
+        return TOOLS_DIR
 
     # Download portable ffmpeg for Windows
     print("  Downloading portable ffmpeg (one-time, ~90 MB) ...")
     os.makedirs(TOOLS_DIR, exist_ok=True)
+    zip_path = os.path.join(TOOLS_DIR, "ffmpeg.zip")
     url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-    urllib.request.urlretrieve(url, os.path.join(TOOLS_DIR, "ffmpeg.zip"))
+    urllib.request.urlretrieve(url, zip_path)
 
     print("  Extracting ffmpeg ...")
-    with zipfile.ZipFile(os.path.join(TOOLS_DIR, "ffmpeg.zip"), "r") as zf:
+    with zipfile.ZipFile(zip_path, "r") as zf:
         for member in zf.namelist():
             basename = os.path.basename(member)
-            if basename in ("ffmpeg.exe", "ffprobe.exe"):
+            if basename in ("ffmpeg.exe", "ffprobe.exe", "ffplay.exe"):
                 with zf.open(member) as src, open(os.path.join(TOOLS_DIR, basename), "wb") as dst:
                     dst.write(src.read())
 
-    os.remove(os.path.join(TOOLS_DIR, "ffmpeg.zip"))
+    os.remove(zip_path)
     print("  ffmpeg ready!")
-    return local_ffmpeg
+    return TOOLS_DIR
 
 
-def download_clip(ffmpeg_path):
+def download_clip(ffmpeg_dir):
     """Download the song and cut a clip."""
     os.makedirs(AUDIO_DIR, exist_ok=True)
 
     if os.path.exists(AUDIO_FILE):
-        print(f"Clip already cached.")
+        print("Clip already cached.")
         return True
 
-    ffmpeg_dir = os.path.dirname(ffmpeg_path) if ffmpeg_path else None
+    ffmpeg_path = os.path.join(ffmpeg_dir, "ffmpeg.exe") if os.name == "nt" else os.path.join(ffmpeg_dir, "ffmpeg")
+
+    # Also check without .exe for non-Windows
+    if not os.path.exists(ffmpeg_path):
+        ffmpeg_path = shutil.which("ffmpeg") or "ffmpeg"
 
     print("Downloading 'Five More Hours' by Deorro ...")
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -98,9 +102,8 @@ def download_clip(ffmpeg_path):
             "--audio-format", "mp3",
             "-o", full_audio,
             "--no-playlist",
+            "--ffmpeg-location", ffmpeg_dir,
         ]
-        if ffmpeg_dir:
-            dl_cmd += ["--ffmpeg-location", ffmpeg_dir]
 
         result = subprocess.run(dl_cmd, capture_output=True, text=True)
         if result.returncode != 0:
@@ -136,15 +139,16 @@ def download_clip(ffmpeg_path):
     return True
 
 
-def play_clip():
-    """Play the audio clip."""
-    import pygame
-    pygame.mixer.init()
-    pygame.mixer.music.load(AUDIO_FILE)
-    pygame.mixer.music.play()
-    while pygame.mixer.music.get_busy():
-        time.sleep(0.5)
-    pygame.mixer.quit()
+def play_clip(ffmpeg_dir):
+    """Play the audio clip using ffplay (bundled with ffmpeg)."""
+    ffplay_path = os.path.join(ffmpeg_dir, "ffplay.exe") if os.name == "nt" else os.path.join(ffmpeg_dir, "ffplay")
+    if not os.path.exists(ffplay_path):
+        ffplay_path = shutil.which("ffplay") or "ffplay"
+
+    subprocess.run(
+        [ffplay_path, "-nodisp", "-autoexit", "-loglevel", "quiet", AUDIO_FILE],
+        check=False,
+    )
 
 
 def main():
@@ -152,20 +156,20 @@ def main():
     print("  Five More Hours by Deorro - Auto Player")
     print("==========================================\n")
 
-    # Step 1: Install dependencies
+    # Step 1: Install yt-dlp
     print("[1/3] Checking dependencies ...")
     ensure_python_deps()
 
-    # Step 2: Get ffmpeg
+    # Step 2: Get ffmpeg + ffplay
     print("[2/3] Checking ffmpeg ...")
-    ffmpeg_path = get_ffmpeg_path()
-    if not ffmpeg_path:
+    ffmpeg_dir = get_ffmpeg_dir()
+    if not ffmpeg_dir:
         print("ERROR: Could not find or download ffmpeg.")
         sys.exit(1)
 
     # Step 3: Download song
     print("[3/3] Preparing audio clip ...")
-    if not download_clip(ffmpeg_path):
+    if not download_clip(ffmpeg_dir):
         print("ERROR: Failed to download the song.")
         sys.exit(1)
 
@@ -178,7 +182,7 @@ def main():
             play_count += 1
             now = time.strftime("%H:%M:%S")
             print(f"[{now}] Playing clip (#{play_count}) ...")
-            play_clip()
+            play_clip(ffmpeg_dir)
             print(f"         Done. Next play in {INTERVAL // 60} minutes.\n")
             time.sleep(INTERVAL)
     except KeyboardInterrupt:
