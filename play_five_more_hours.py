@@ -22,7 +22,7 @@ import urllib.request
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 TOOLS_DIR = os.path.join(SCRIPT_DIR, ".tools")
 AUDIO_DIR = os.path.join(SCRIPT_DIR, ".audio_cache")
-AUDIO_FILE = os.path.join(AUDIO_DIR, "five_more_hours_clip.mp3")
+AUDIO_FILE = os.path.join(AUDIO_DIR, "five_more_hours_clip.wav")
 
 SONG_URL = "https://www.youtube.com/watch?v=yV8tm-ZPdpE"
 CLIP_START = 52        # start of the iconic drop
@@ -49,13 +49,12 @@ def ensure_python_deps():
 def get_ffmpeg_dir():
     """Return directory containing ffmpeg, downloading a portable copy if needed."""
     # Check if ffmpeg is already on PATH
-    if shutil.which("ffmpeg") and shutil.which("ffplay"):
+    if shutil.which("ffmpeg"):
         return os.path.dirname(shutil.which("ffmpeg"))
 
     # Check our local tools folder
     local_ffmpeg = os.path.join(TOOLS_DIR, "ffmpeg.exe")
-    local_ffplay = os.path.join(TOOLS_DIR, "ffplay.exe")
-    if os.path.exists(local_ffmpeg) and os.path.exists(local_ffplay):
+    if os.path.exists(local_ffmpeg):
         return TOOLS_DIR
 
     # Download portable ffmpeg for Windows
@@ -121,13 +120,14 @@ def download_clip(ffmpeg_dir):
             print("Could not find downloaded mp3.")
             return False
 
-        # Cut the clip
+        # Cut the clip (save as WAV so winsound can play it)
         clip_cmd = [
             ffmpeg_path, "-y",
             "-i", downloaded,
             "-ss", str(CLIP_START),
             "-t", str(CLIP_DURATION),
-            "-q:a", "2",
+            "-ar", "44100",
+            "-ac", "2",
             AUDIO_FILE,
         ]
         result = subprocess.run(clip_cmd, capture_output=True, text=True)
@@ -139,16 +139,17 @@ def download_clip(ffmpeg_dir):
     return True
 
 
-def play_clip(ffmpeg_dir):
-    """Play the audio clip using ffplay (bundled with ffmpeg)."""
-    ffplay_path = os.path.join(ffmpeg_dir, "ffplay.exe") if os.name == "nt" else os.path.join(ffmpeg_dir, "ffplay")
-    if not os.path.exists(ffplay_path):
-        ffplay_path = shutil.which("ffplay") or "ffplay"
-
-    subprocess.run(
-        [ffplay_path, "-nodisp", "-autoexit", "-loglevel", "quiet", AUDIO_FILE],
-        check=False,
-    )
+def play_clip():
+    """Play the audio clip using winsound (built into Windows Python)."""
+    if os.name == "nt":
+        import winsound
+        winsound.PlaySound(AUDIO_FILE, winsound.SND_FILENAME)
+    else:
+        # Fallback for non-Windows
+        subprocess.run(
+            ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", AUDIO_FILE],
+            check=False,
+        )
 
 
 def main():
@@ -182,7 +183,7 @@ def main():
             play_count += 1
             now = time.strftime("%H:%M:%S")
             print(f"[{now}] Playing clip (#{play_count}) ...")
-            play_clip(ffmpeg_dir)
+            play_clip()
             print(f"         Done. Next play in {INTERVAL // 60} minutes.\n")
             time.sleep(INTERVAL)
     except KeyboardInterrupt:
