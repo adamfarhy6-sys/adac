@@ -1,0 +1,29 @@
+# Virtualenvs
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Downloads output
+downloads/
+*.part
+*.ytdl
+*.mp4
+*.mkv
+*.webm
+*.m4a
+*.mp3
+*.opus
+*.flac
+*.wav
+*.srt
+*.vtt
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
